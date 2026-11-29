@@ -1,170 +1,216 @@
-#!/usr/bin/env python3
-"""Build entry.png (1024x1024) for make.fun news-image-20261129.
+"""Draw the 29 November 2026 front page as a 1024x1024 PNG.
 
-Deterministic: no timestamps, no randomness, no network.
-Requires Pillow only for this build step. The submitted main.py
-needs only the Python standard library.
+Every fact on the page comes from DOSSIER.md: six verified stories,
+their section labels and their captions. No network access, no
+randomness and no timestamps inside the image, so the output is
+byte-deterministic for the same input.
 """
-import math
+
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-OUT = "/home/hatch/workspace/makefun/news-image-20261129/entry.png"
+PAGE_W = 1024
+PAGE_H = 1024
+MARGIN = 44
+CONTENT_W = PAGE_W - 2 * MARGIN
+GUTTER = 20
+COLUMN_W = (CONTENT_W - GUTTER) // 2
 
-REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+PAPER = (247, 243, 232)
+INK = (18, 18, 18)
+SOFT_INK = (74, 74, 74)
+ACCENT = (139, 26, 26)
+RULE = (30, 30, 30)
+FAINT = (196, 190, 174)
+BAND = (31, 42, 68)
+BAND_SOFT = (214, 216, 224)
+BAND_KICKER = (235, 184, 164)
+BAR_BG = (216, 211, 196)
+
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+SERIF_BOLD = FONT_DIR / "DejaVuSerif-Bold.ttf"
+SERIF = FONT_DIR / "DejaVuSerif.ttf"
+SANS_BOLD = FONT_DIR / "DejaVuSans-Bold.ttf"
+SANS = FONT_DIR / "DejaVuSans.ttf"
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def _font(path, size):
+    return ImageFont.truetype(str(path), size)
 
 
-def wrap(draw, text, fnt, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if draw.textlength(t, font=fnt) <= max_w:
-            cur = t
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
+STORIES = [
+    {
+        "section": "EUROPE \u2022 SPAIN",
+        "headline": "Spain votes today in snap election",
+        "deck": "38.7m voters, polls 09:00-20:00 CET. 350 seats at stake; "
+                "PP leads the polls and may need Vox to reach 176.",
+    },
+    {
+        "section": "ASIA \u2022 TAIWAN",
+        "headline": "KMT keeps 11 seats; DPP doubles",
+        "deck": "KMT 11, DPP 10, independent 1. DPP takes Taichung; "
+                "count ended early 29 Nov.",
+    },
+    {
+        "section": "ASIA \u2022 AFGHANISTAN",
+        "headline": "Kunar school blast kills 10, wounds 110",
+        "deck": "Blast at a school near Asadabad; most victims are children. "
+                "It came from a mining-explosives depot.",
+    },
+    {
+        "section": "MIDDLE EAST \u2022 HORMUZ",
+        "headline": "Iran claims two more tankers hit mines",
+        "deck": "IRGC says both caught fire near Khasab. Unconfirmed; "
+                "US Central Command disputes it.",
+    },
+    {
+        "section": "MIDDLE EAST \u2022 ISRAEL",
+        "headline": "Netanyahu: Eisenkot can go first as PM",
+        "deck": "Netanyahu would go second in a rotation, after "
+                "October's inconclusive election.",
+    },
+    {
+        "section": "AMERICAS \u2022 USA",
+        "headline": "Black Friday online sales hit $13.1bn",
+        "deck": "US online spending up 11% to a record, Adobe says \u2014 "
+                "beating its $12.9bn forecast.",
+    },
+]
+
+
+def _wrap(draw, text, font, width):
+    """Split text into lines that fit inside width pixels."""
+    lines = []
+    for chunk in text.split("\n"):
+        words = chunk.split()
+        current = ""
+        for word in words:
+            trial = f"{current} {word}".strip()
+            if not current or draw.textlength(trial, font=font) <= width:
+                current = trial
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
     return lines
 
 
-def draw_wrapped(draw, xy, text, fnt, max_w, fill, leading=4):
-    x, y = xy
-    for line in wrap(draw, text, fnt, max_w):
-        draw.text((x, y), line, font=fnt, fill=fill)
-        y += fnt.size + leading
+def _text_block(draw, x, y, text, font, fill, width, leading):
+    """Draw wrapped text starting at (x, y); return the y below it."""
+    for line in _wrap(draw, text, font, width):
+        draw.text((x, y), line, font=font, fill=fill)
+        y += leading
     return y
 
 
-def tag(draw, x, y, text, bg):
-    f = font(BOLD, 17)
-    w = draw.textlength(text, font=f) + 20
-    draw.rounded_rectangle([x, y, x + w, y + 28], radius=6, fill=bg)
-    draw.text((x + 10, y + 4), text, font=f, fill="white")
-    return w
+def _masthead(draw):
+    draw.line([(MARGIN, 30), (PAGE_W - MARGIN, 30)], fill=RULE, width=2)
+    name = "THE WORLD TODAY"
+    name_font = _font(SERIF_BOLD, 62)
+    name_w = draw.textlength(name, font=name_font)
+    draw.text(((PAGE_W - name_w) / 2, 40), name, font=name_font, fill=INK)
+    date = "SUNDAY, 29 NOVEMBER 2026"
+    date_font = _font(SANS, 17)
+    date_w = draw.textlength(date, font=date_font)
+    draw.text(((PAGE_W - date_w) / 2, 116), date, font=date_font, fill=SOFT_INK)
+    draw.line([(MARGIN, 142), (PAGE_W - MARGIN, 142)], fill=RULE, width=3)
+    draw.line([(MARGIN, 148), (PAGE_W - MARGIN, 148)], fill=RULE, width=1)
+    return 164
 
 
-def icon_ballot(d, x, y, s):
-    # Ballot box: Spain votes today.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=14, fill="#6D28D9")
-    d.rectangle([x + 22, y + 54, x + s - 22, y + 92], fill="white")
-    d.rectangle([x + 36, y + 38, x + s - 36, y + 54], fill="white")
-    d.line([x + 38, y + 66, x + 48, y + 80, x + 72, y + 58], fill="#6D28D9", width=6)
+def _seats_bar(draw, x, y, width):
+    label = "350 SEATS IN PLAY  \u2014  176 TO WIN"
+    draw.text((x, y), label, font=_font(SANS_BOLD, 14), fill=SOFT_INK)
+    bar_y = y + 24
+    draw.rectangle([x, bar_y, x + width, bar_y + 12], fill=BAR_BG)
+    tick = x + int(width * 176 / 350)
+    draw.rectangle([tick - 2, bar_y - 4, tick + 2, bar_y + 16], fill=ACCENT)
+    draw.text((tick + 9, bar_y - 5), "176", font=_font(SANS_BOLD, 14),
+              fill=ACCENT)
+    return bar_y + 28
 
 
-def icon_bars(d, x, y, s):
-    # Vote tally bars: Taiwan local elections, KMT 11 vs DPP 10.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=14, fill="#0E7490")
-    d.rectangle([x + 22, y + 30, x + 44, y + 82], fill="#2563EB")
-    d.rectangle([x + 52, y + 38, x + 74, y + 82], fill="#16A34A")
-    d.rectangle([x + 18, y + 82, x + 78, y + 88], fill="white")
-    d.text((x + 22, y + 8), "11-10", font=font(BOLD, 18), fill="white")
+def _lead(draw, y, story):
+    draw.text((MARGIN, y), story["section"], font=_font(SANS_BOLD, 17),
+              fill=ACCENT)
+    y += 30
+    y = _text_block(draw, MARGIN, y, story["headline"],
+                    _font(SERIF_BOLD, 52), INK, CONTENT_W, 62)
+    y += 12
+    y = _text_block(draw, MARGIN, y, story["deck"],
+                    _font(SERIF, 21), SOFT_INK, CONTENT_W, 28)
+    y += 16
+    return _seats_bar(draw, MARGIN, y, CONTENT_W)
 
 
-def icon_school(d, x, y, s):
-    # Schoolhouse: Kunar school blast.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=14, fill="#B45309")
-    d.polygon([(x + 12, y + 52), (x + s / 2, y + 24), (x + s - 12, y + 52)], fill="white")
-    d.rectangle([x + 20, y + 52, x + s - 20, y + 88], fill="white")
-    d.rectangle([x + 42, y + 64, x + 54, y + 88], fill="#B45309")
-    d.rectangle([x + 24, y + 58, x + 34, y + 68], fill="#B45309")
-    d.rectangle([x + 62, y + 58, x + 72, y + 68], fill="#B45309")
+def _column_story(draw, x, y, width, story):
+    draw.text((x, y), story["section"], font=_font(SANS_BOLD, 15),
+              fill=ACCENT)
+    y += 26
+    y = _text_block(draw, x, y, story["headline"],
+                    _font(SERIF_BOLD, 29), INK, width, 36)
+    y += 8
+    y = _text_block(draw, x, y, story["deck"],
+                    _font(SERIF, 18), SOFT_INK, width, 24)
+    return y
 
 
-def icon_tanker(d, x, y, s):
-    # Tanker on waves: Strait of Hormuz.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=14, fill="#C2410C")
-    d.polygon([(x + 12, y + 60), (x + s - 12, y + 60), (x + s - 22, y + 80), (x + 22, y + 80)], fill="white")
-    d.rectangle([x + 22, y + 32, x + 48, y + 60], fill="white")
-    d.rectangle([x + 54, y + 42, x + 78, y + 60], fill="#FED7AA")
-    for wx in (x + 14, x + 44, x + 74):
-        d.arc([wx, y + 84, wx + 24, y + 98], 0, 180, fill="white", width=4)
+def _pair_row(draw, y, left, right):
+    left_end = _column_story(draw, MARGIN, y, COLUMN_W, left)
+    right_x = MARGIN + COLUMN_W + GUTTER
+    right_end = _column_story(draw, right_x, y, COLUMN_W, right)
+    row_end = max(left_end, right_end)
+    divider_x = MARGIN + COLUMN_W + GUTTER // 2
+    draw.line([(divider_x, y), (divider_x, row_end)], fill=FAINT, width=1)
+    return row_end
 
 
-def icon_rotation(d, x, y, s):
-    # Circular arrows: Netanyahu-Eisenkot rotation offer.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=14, fill="#1D4ED8")
-    cx, cy = x + s / 2, y + s / 2
-    d.arc([cx - 30, cy - 30, cx + 30, cy + 30], 40, 200, fill="white", width=7)
-    d.arc([cx - 30, cy - 30, cx + 30, cy + 30], 220, 20, fill="white", width=7)
-    d.polygon([(cx + 30, cy - 18), (cx + 42, cy - 4), (cx + 22, cy - 2)], fill="white")
-    d.polygon([(cx - 30, cy + 18), (cx - 42, cy + 4), (cx - 22, cy + 2)], fill="white")
+def _bottom_band(draw, y, story):
+    top = y
+    bottom = PAGE_H - 28
+    draw.rectangle([MARGIN, top, PAGE_W - MARGIN, bottom], fill=BAND)
+    inner_x = MARGIN + 20
+    inner_w = CONTENT_W - 40
+    draw.text((inner_x, top + 14), story["section"],
+              font=_font(SANS_BOLD, 15), fill=BAND_KICKER)
+    end = _text_block(draw, inner_x, top + 38, story["headline"],
+                      _font(SERIF_BOLD, 30), (245, 244, 240), inner_w, 36)
+    _text_block(draw, inner_x, end + 8, story["deck"],
+                _font(SERIF, 17), BAND_SOFT, inner_w, 22)
+    return bottom
 
 
-def icon_bag(d, x, y, s):
-    # Shopping bag: Black Friday online sales.
-    d.rounded_rectangle([x, y, x + s, y + s], radius=12, fill="#FACC15")
-    d.rounded_rectangle([x + 16, y + 22, x + s - 16, y + s - 8], radius=6, fill="#0F2A44")
-    d.arc([x + 24, y + 8, x + s - 24, y + 28], 180, 360, fill="#0F2A44", width=4)
-    d.text((x + 27, y + 30), "$", font=font(BOLD, 20), fill="white")
+def _footer(draw):
+    note = "Sources: Reuters \u2022 AP \u2022 Adobe Analytics \u2022 Taiwan CEC"
+    note_font = _font(SANS, 12)
+    note_w = draw.textlength(note, font=note_font)
+    draw.text(((PAGE_W - note_w) / 2, PAGE_H - 20), note,
+              font=note_font, fill=SOFT_INK)
 
 
-img = Image.new("RGB", (W, H), "#F7F3E8")
-d = ImageDraw.Draw(img)
-
-# Masthead
-d.rectangle([0, 0, W, 118], fill="#0F2A44")
-d.text((28, 16), "THE WORLD IN ONE PAGE", font=font(BOLD, 46), fill="white")
-d.text((28, 72), "SUNDAY  •  29 NOVEMBER 2026  •  WORLD NEWS", font=font(BOLD, 24), fill="#FACC15")
-d.text((W - 28 - d.textlength("6 STORIES", font=font(BOLD, 24)), 72),
-       "6 STORIES", font=font(BOLD, 24), fill="white")
-d.rectangle([0, 118, W, 124], fill="#B42318")
-
-
-def card(x, y, w, h, tag_text, tag_bg, headline, body, icon_fn, head_size=28, body_size=19):
-    d.rounded_rectangle([x, y, x + w, y + h], radius=12, fill="white", outline="#D9D2BD", width=2)
-    tag(d, x + 16, y + 14, tag_text, tag_bg)
-    ix, iy, isz = x + 16, y + 52, 96
-    icon_fn(d, ix, iy, isz)
-    tx = x + 128
-    tw = x + w - 16 - tx
-    y2 = draw_wrapped(d, (tx, y + 52), headline, font(BOLD, head_size), tw, "#111827", leading=3)
-    draw_wrapped(d, (tx, y2 + 6), body, font(REG, body_size), tw, "#374151", leading=4)
+def compose_page():
+    """Render the whole front page and return the PIL image."""
+    page = Image.new("RGB", (PAGE_W, PAGE_H), PAPER)
+    draw = ImageDraw.Draw(page)
+    y = _masthead(draw)
+    y = _lead(draw, y, STORIES[0])
+    y += 12
+    draw.line([(MARGIN, y), (PAGE_W - MARGIN, y)], fill=RULE, width=2)
+    y += 14
+    y = _pair_row(draw, y, STORIES[1], STORIES[2])
+    y += 12
+    draw.line([(MARGIN, y), (PAGE_W - MARGIN, y)], fill=RULE, width=1)
+    y += 14
+    y = _pair_row(draw, y, STORIES[3], STORIES[4])
+    y += 14
+    _bottom_band(draw, y, STORIES[5])
+    _footer(draw)
+    return page
 
 
-# Lead: Spain votes today
-card(28, 140, 968, 208, "EUROPE  •  SPAIN", "#6D28D9",
-     "Spain votes today in snap election",
-     "38.7m voters, polls 09:00-20:00 CET. 350 seats at stake; PP leads the polls and may need Vox to reach 176.",
-     icon_ballot, head_size=34, body_size=21)
-
-# Row 2
-card(28, 364, 476, 218, "ASIA  •  TAIWAN", "#0E7490",
-     "KMT keeps 11 seats; DPP doubles",
-     "KMT 11, DPP 10, independent 1. DPP takes Taichung; count ended early 29 Nov.",
-     icon_bars, head_size=28, body_size=19)
-card(520, 364, 476, 218, "ASIA  •  AFGHANISTAN", "#B45309",
-     "Kunar school blast kills 10, wounds 110",
-     "Blast at a school near Asadabad; most victims are children. It came from a mining-explosives depot.",
-     icon_school, head_size=28, body_size=19)
-
-# Row 3
-card(28, 598, 476, 218, "MIDDLE EAST  •  HORMUZ", "#C2410C",
-     "Iran: two more tankers hit mines",
-     "IRGC says both caught fire near Khasab. Unconfirmed; US Central Command disputes it.",
-     icon_tanker, head_size=28, body_size=19)
-card(520, 598, 476, 218, "MIDDLE EAST  •  ISRAEL", "#1D4ED8",
-     "Netanyahu: Eisenkot can go first as PM",
-     "Netanyahu would go second in a rotation, after October's inconclusive election.",
-     icon_rotation, head_size=28, body_size=19)
-
-# Bottom strip: Black Friday
-d.rounded_rectangle([28, 832, 996, 962], radius=12, fill="#0F2A44")
-tag(d, 44, 846, "AMERICAS  •  USA", "#B45309")
-icon_bag(d, 44, 884, 64)
-d.text((124, 878), "BLACK FRIDAY ONLINE SALES HIT $13.1BN", font=font(BOLD, 24), fill="white")
-d.text((124, 912), "US online spending up 11% to a record, Adobe says — beating its $12.9bn forecast.",
-       font=font(REG, 19), fill="#D1D5DB")
-
-# Footer
-d.text((28, 978), "Sources: Reuters  •  Taiwan CEC  •  AP  •  IRNA  •  Adobe Analytics",
-       font=font(REG, 16), fill="#6B7280")
-
-img.save(OUT, format="PNG", optimize=True)
-print("wrote", OUT)
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parent
+    compose_page().save(here / "entry.png", format="PNG")
+    print("wrote entry.png")

@@ -1,26 +1,23 @@
-#!/usr/bin/env python3
-"""make.fun bounty: Sum up 29 November's world news in one image.
+"""Build the front page and write entry.png next to this file.
 
-Writes the bundled image to /output/entry.png.
-
-Standard library only. No network access. Deterministic: the program
-simply copies the bundled entry.png, so two runs write identical bytes.
+Deterministic: the drawing uses only the fixed story data in
+build_image.py, no network, no randomness and no clock, so repeated
+runs produce the same image.
 """
-import shutil
-import sys
+
 from pathlib import Path
 
+from build_image import compose_page
+
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "entry.png"
-DEST = Path("/output/entry.png")
 
 
-def main() -> int:
-    dest = Path(sys.argv[1]) if len(sys.argv) > 1 else DEST
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(SOURCE, dest)
-    return 0
+def main():
+    page = compose_page()
+    target = HERE / "entry.png"
+    page.save(target, format="PNG")
+    print(f"wrote {target} {page.size[0]}x{page.size[1]}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
